@@ -504,6 +504,28 @@ const inspectorHandlers = {
     a.remove();
     toast(`Downloading frame @ ${timestampS.toFixed(2)}s…`);
   },
+  async saveTrim(item, startS, endS) {
+    try {
+      const res = await api.trimClip(item.id, startS, endS);
+      toast(`Saved ${res.filename}`, "ok");
+      if (res.item) {
+        state.items.unshift(res.item);
+        state.total += 1;
+        renderGrid();
+      }
+    } catch (err) {
+      toast(err.message, "error");
+    }
+  },
+  downloadTrim(item, startS, endS) {
+    const a = document.createElement("a");
+    a.href = api.trimUrl(item.id, startS, endS);
+    a.download = "";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    toast(`Trimming ${startS.toFixed(2)}s–${endS.toFixed(2)}s for download…`);
+  },
 };
 
 function refreshInspector() {

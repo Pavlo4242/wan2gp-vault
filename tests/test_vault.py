@@ -248,6 +248,41 @@ class VaultCoreTests(unittest.TestCase):
             self.assertEqual(r.headers["content-type"], "image/png")
             self.assertIn("attachment;", r.headers.get("content-disposition", ""))
 
+    def test_trim_clip_real_video(self):
+        real_outputs = APP_ROOT / "outputs"
+        videos = sorted(real_outputs.glob("*.mp4")) if real_outputs.is_dir() else []
+        if not videos:
+            self.skipTest("No real .mp4 found")
+        sample = self.out_dir / "clip.mp4"
+        shutil.copy2(videos[0], sample)
+        self.vault.scan_now()
+        vid = self.vault.query_items(kind="video")["items"][0]
+
+        with self.assertRaises(ValueError):
+            self.vault.trim_clip_to_disk(vid["id"], 2.0, 1.0)
+
+        saved = self.vault.trim_clip_to_disk(vid["id"], 0.5, 2.0)
+        out_path = Path(saved["path"])
+        self.assertTrue(out_path.is_file())
+        self.assertIsNotNone(saved["item"])
+        self.assertEqual(saved["item"]["kind"], "video")
+        self.assertAlmostEqual(saved["item"]["duration_s"], 1.5, places=1)
+        if vid["has_metadata"]:
+            self.assertTrue(saved["item"]["has_metadata"], "Trimmed clip should preserve metadata")
+
+        # Repeat trim must not overwrite existing output.
+        saved2 = self.vault.trim_clip_to_disk(vid["id"], 0.5, 2.0)
+        self.assertNotEqual(saved["path"], saved2["path"])
+        self.assertTrue(Path(saved2["path"]).is_file())
+
+        # API smoke test for /trim POST and GET download endpoints.
+        app = vault_api.create_app(self.vault, title="Media Vault Test")
+        with TestClient(app) as client:
+            r_dl = client.get(f"/api/items/{vid['id']}/trim?start=0.5&end=1.5")
+            self.assertEqual(r_dl.status_code, 200)
+            self.assertIn("attachment;", r_dl.headers.get("content-disposition", ""))
+            self.assertGreater(len(r_dl.content), 1000)
+
 
 if __name__ == "__main__":
     unittest.main()

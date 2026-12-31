@@ -706,6 +706,45 @@ body.resizing video {
   flex-wrap: wrap;
 }
 
+.trim-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 8px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+}
+
+.trim-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.trim-input {
+  width: 64px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 2px 5px;
+  font-family: var(--mono);
+  font-size: 11px;
+  outline: none;
+}
+
+.trim-input:focus {
+  border-color: var(--accent);
+}
+
+.trim-dur {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--accent);
+  margin-left: auto;
+}
+
 .preview-box audio {
   width: 100%;
   padding: 12px;

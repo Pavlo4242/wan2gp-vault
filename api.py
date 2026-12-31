@@ -11,6 +11,7 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
+from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
 from .vault_core import VaultCore
@@ -40,6 +41,11 @@ class ReuseRequest(BaseModel):
 
 class ExtractFrameRequest(BaseModel):
     timestamp_s: float = Field(default=0.0, ge=0.0)
+
+
+class TrimRequest(BaseModel):
+    start_s: float = Field(default=0.0, ge=0.0)
+    end_s: float = Field(gt=0.0)
 
 
 class RootRequest(BaseModel):
@@ -226,6 +232,45 @@ def create_app(vault: VaultCore, *, title: str = "Media Vault") -> FastAPI:
     async def extract_frame(item_id: int, req: ExtractFrameRequest) -> dict[str, Any]:
         try:
             return await run_in_threadpool(vault.extract_frame_to_disk, item_id, req.timestamp_s)
+        except KeyError as exc:
+            raise HTTPException(404, str(exc))
+        except FileNotFoundError as exc:
+            raise HTTPException(404, str(exc))
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
+        except RuntimeError as exc:
+            raise HTTPException(500, str(exc))
+
+    @app.get("/api/items/{item_id}/trim")
+    async def download_trim(
+        item_id: int,
+        start: float = Query(0.0, ge=0.0),
+        end: float = Query(..., gt=0.0),
+    ) -> FileResponse:
+        try:
+            tmp_path, filename = await run_in_threadpool(vault.render_trim_to_temp, item_id, start, end)
+        except KeyError as exc:
+            raise HTTPException(404, str(exc))
+        except FileNotFoundError as exc:
+            raise HTTPException(404, str(exc))
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
+        except RuntimeError as exc:
+            raise HTTPException(500, str(exc))
+        media_type, _ = mimetypes.guess_type(str(tmp_path))
+        safe_name = re.sub(r"[^\w.-]+", "_", filename)[:140] or f"trim{tmp_path.suffix}"
+        return FileResponse(
+            tmp_path,
+            media_type=media_type or "application/octet-stream",
+            filename=safe_name,
+            headers={"Cache-Control": "no-store"},
+            background=BackgroundTask(lambda p=tmp_path: p.unlink(missing_ok=True)),
+        )
+
+    @app.post("/api/items/{item_id}/trim")
+    async def trim_clip(item_id: int, req: TrimRequest) -> dict[str, Any]:
+        try:
+            return await run_in_threadpool(vault.trim_clip_to_disk, item_id, req.start_s, req.end_s)
         except KeyError as exc:
             raise HTTPException(404, str(exc))
         except FileNotFoundError as exc:

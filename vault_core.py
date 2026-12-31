@@ -1145,3 +1145,156 @@ class VaultCore:
             new_row = conn.execute("SELECT id FROM items WHERE abs_path = ?", (str(out_path),)).fetchone()
         new_item = self.get_item(int(new_row["id"]), include_raw=True) if new_row else None
         return {"path": str(out_path), "filename": out_path.name, "item": new_item}
+
+    def _validate_trim_range(self, item_id: int, start_s: float, end_s: float) -> tuple[dict[str, Any], Path, float, float, str]:
+        item = self.get_item(item_id, include_raw=False)
+        if not item:
+            raise KeyError("Item not found.")
+        if item["kind"] not in ("video", "audio"):
+            raise ValueError("Trimming is only supported for video and audio files.")
+        src = Path(item["abs_path"]).resolve()
+        if not self.is_path_allowed(src) or not src.is_file():
+            raise FileNotFoundError("Source media is missing or outside vault roots.")
+        s = max(0.0, float(start_s or 0.0))
+        e = float(end_s or 0.0)
+        if e <= s or (e - s) < 0.05:
+            raise ValueError("End time must be at least 0.05s after start time.")
+        if item["kind"] == "video":
+            ext = src.suffix.lower() if src.suffix.lower() in (".mp4", ".mov", ".mkv") else ".mp4"
+        else:
+            ext = src.suffix.lower()
+        return item, src, s, e, ext
+
+    def _run_ffmpeg_trim(self, src: Path, kind: str, start_s: float, end_s: float, out_path: Path) -> None:
+        ffmpeg = _resolve_ffmpeg()
+        if not ffmpeg:
+            raise RuntimeError("ffmpeg is not available.")
+        if kind == "video":
+            cmd = [
+                ffmpeg, "-y", "-v", "error",
+                "-i", str(src),
+                "-ss", f"{start_s:.3f}",
+                "-to", f"{end_s:.3f}",
+                "-map_metadata", "0",
+                "-c:v", "libx264",
+                "-preset", "veryfast",
+                "-crf", "18",
+                "-pix_fmt", "yuv420p",
+                "-c:a", "aac",
+                "-movflags", "+faststart",
+                str(out_path),
+            ]
+        else:
+            cmd = [
+                ffmpeg, "-y", "-v", "error",
+                "-i", str(src),
+                "-ss", f"{start_s:.3f}",
+                "-to", f"{end_s:.3f}",
+                "-map_metadata", "0",
+                str(out_path),
+            ]
+        proc = subprocess.run(cmd, capture_output=True, timeout=180)
+        if proc.returncode != 0 or not out_path.is_file() or out_path.stat().st_size == 0:
+            err = (proc.stderr or b"").decode("utf-8", errors="ignore").strip()
+            raise RuntimeError(err or "Failed to trim clip.")
+
+        # Preserve WanGP's custom WAV RIFF json chunk if available.
+        if kind == "audio" and src.suffix.lower() == ".wav" and out_path.suffix.lower() == ".wav":
+            try:
+                raw_meta = read_raw_metadata(str(src), "audio")
+                if isinstance(raw_meta, dict):
+                    from shared.utils.audio_metadata import write_wav_text_chunk
+
+                    write_wav_text_chunk(str(out_path), str(out_path), json.dumps(raw_meta, ensure_ascii=False))
+            except Exception:
+                pass
+
+    def _trim_suggested_name(self, src: Path, start_s: float, end_s: float, ext: str) -> str:
+        s_lbl = f"{start_s:.2f}".replace(".", "_")
+        e_lbl = f"{end_s:.2f}".replace(".", "_")
+        return f"{src.stem}_trim_{s_lbl}s-{e_lbl}s{ext}"
+
+    def render_trim_to_temp(self, item_id: int, start_s: float, end_s: float) -> tuple[Path, str]:
+        """Trim a segment into a temporary staging file for download."""
+        item, src, s, e, ext = self._validate_trim_range(item_id, start_s, end_s)
+        suggested = self._trim_suggested_name(src, s, e, ext)
+        tmp_path = self.staging_dir / f"trim_{item_id}_{uuid.uuid4().hex[:10]}{ext}"
+        try:
+            self._run_ffmpeg_trim(src, item["kind"], s, e, tmp_path)
+        except Exception:
+            if tmp_path.exists():
+                try:
+                    tmp_path.unlink()
+                except OSError:
+                    pass
+            raise
+        return tmp_path, suggested
+
+    def trim_clip_to_disk(self, item_id: int, start_s: float, end_s: float) -> dict[str, Any]:
+        """Trim a video/audio clip next to the source (CPU-only, no overwrite) and index it."""
+        item, src, s, e, ext = self._validate_trim_range(item_id, start_s, end_s)
+        suggested = self._trim_suggested_name(src, s, e, ext)
+        base_stem = Path(suggested).stem
+        out_path = src.parent / f"{base_stem}{ext}"
+        counter = 2
+        while out_path.exists():
+            out_path = src.parent / f"{base_stem}_{counter}{ext}"
+            counter += 1
+
+        tmp_path = src.parent / f".vault_trim_{uuid.uuid4().hex[:10]}{ext}"
+        try:
+            self._run_ffmpeg_trim(src, item["kind"], s, e, tmp_path)
+            os.replace(tmp_path, out_path)
+        finally:
+            if tmp_path.exists():
+                try:
+                    tmp_path.unlink()
+                except OSError:
+                    pass
+
+        st = os.stat(out_path)
+        raw = read_raw_metadata(str(out_path), item["kind"])
+        norm = normalize_metadata(raw)
+        # Keep duration aligned to the trimmed segment rather than the source's metadata field.
+        norm["duration_s"] = round(e - s, 2)
+        thumb_key = hashlib.sha1(
+            f"{out_path}|{st.st_size}|{st.st_mtime_ns}".encode("utf-8", errors="ignore")
+        ).hexdigest()
+        raw_json = json.dumps(norm["raw"], ensure_ascii=False) if norm["raw"] is not None else None
+        row = (
+            None,
+            str(out_path),
+            item["root_path"],
+            item["rel_dir"],
+            out_path.name,
+            ext,
+            item["kind"],
+            st.st_size,
+            st.st_mtime_ns,
+            st.st_ctime_ns,
+            1 if norm["has_metadata"] else 0,
+            norm["prompt"],
+            norm["alt_prompt"],
+            norm["seed"],
+            norm["model_type"],
+            norm["model_label"],
+            norm["resolution"],
+            norm["steps"],
+            norm["cfg"],
+            norm["fps"],
+            norm["frames"],
+            norm["duration_s"],
+            norm["gen_time_s"],
+            norm["created_at"],
+            json.dumps(norm["loras"], ensure_ascii=False),
+            norm["loras_text"],
+            norm["loras_multipliers"],
+            raw_json,
+            thumb_key,
+            time.time(),
+        )
+        self._upsert_batch([row])
+        with self._db_lock, self._connect() as conn:
+            new_row = conn.execute("SELECT id FROM items WHERE abs_path = ?", (str(out_path),)).fetchone()
+        new_item = self.get_item(int(new_row["id"]), include_raw=True) if new_row else None
+        return {"path": str(out_path), "filename": out_path.name, "item": new_item}

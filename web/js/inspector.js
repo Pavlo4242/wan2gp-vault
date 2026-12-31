@@ -269,6 +269,165 @@ export function renderInspector(container, item, handlers, selectedGroups) {
     );
   }
 
+  // Lightweight clip trimming bar for video and audio
+  const trimMediaEl = videoEl || audioEl;
+  if (trimMediaEl) {
+    const initialDur = item.duration_s && item.duration_s > 0 ? Number(item.duration_s) : 0;
+    let previewStopHandler = null;
+
+    const inInput = el("input", {
+      type: "number",
+      class: "trim-input",
+      min: "0",
+      step: "0.05",
+      value: "0.00",
+      title: "Trim start time (seconds)",
+      "aria-label": "Trim start time",
+    });
+    const outInput = el("input", {
+      type: "number",
+      class: "trim-input",
+      min: "0.05",
+      step: "0.05",
+      value: initialDur > 0 ? initialDur.toFixed(2) : "",
+      placeholder: "end",
+      title: "Trim end time (seconds)",
+      "aria-label": "Trim end time",
+    });
+    const durLabel = el("span", { class: "trim-dur", text: initialDur > 0 ? `Δ ${initialDur.toFixed(2)}s` : "" });
+
+    const getRange = () => {
+      const maxD = Number.isFinite(trimMediaEl.duration) && trimMediaEl.duration > 0
+        ? trimMediaEl.duration
+        : (initialDur > 0 ? initialDur : Infinity);
+      const s = Math.max(0, Number(inInput.value) || 0);
+      const rawE = outInput.value === "" ? (Number.isFinite(maxD) ? maxD : 0) : Number(outInput.value);
+      const e = Number.isFinite(maxD) ? Math.min(maxD, rawE) : rawE;
+      return { s, e };
+    };
+    const updateDur = () => {
+      const { s, e } = getRange();
+      durLabel.textContent = e > s ? `Δ ${(e - s).toFixed(2)}s` : "invalid";
+      durLabel.style.color = e - s >= 0.05 ? "var(--accent)" : "var(--danger)";
+    };
+    inInput.addEventListener("input", updateDur);
+    outInput.addEventListener("input", updateDur);
+    trimMediaEl.addEventListener("loadedmetadata", () => {
+      if (Number.isFinite(trimMediaEl.duration) && trimMediaEl.duration > 0) {
+        if (!outInput.value) outInput.value = trimMediaEl.duration.toFixed(2);
+        inInput.max = trimMediaEl.duration.toFixed(3);
+        outInput.max = trimMediaEl.duration.toFixed(3);
+        updateDur();
+      }
+    });
+
+    const clearPreviewStop = () => {
+      if (previewStopHandler) {
+        trimMediaEl.removeEventListener("timeupdate", previewStopHandler);
+        previewStopHandler = null;
+      }
+    };
+    const previewBtn = el("button", {
+      type: "button",
+      class: "btn-subtle",
+      style: "padding:2px 7px;font-size:11px",
+      text: "Preview",
+      title: "Play only the selected In→Out range",
+      onclick: () => {
+        const { s, e } = getRange();
+        if (e - s < 0.05) {
+          handlers.toast("End time must be after start time.", "error");
+          return;
+        }
+        clearPreviewStop();
+        trimMediaEl.currentTime = s;
+        previewStopHandler = () => {
+          if (trimMediaEl.currentTime >= e) {
+            trimMediaEl.pause();
+            clearPreviewStop();
+          }
+        };
+        trimMediaEl.addEventListener("timeupdate", previewStopHandler);
+        trimMediaEl.play().catch(() => {});
+      },
+    });
+    const saveTrimBtn = el("button", {
+      type: "button",
+      class: "btn-subtle",
+      style: "padding:2px 8px;font-size:11px",
+      text: "Save Clip",
+      title: "Trim segment next to source (CPU-only, keeps metadata, auto-indexed)",
+      onclick: async () => {
+        const { s, e } = getRange();
+        if (e - s < 0.05) {
+          handlers.toast("End time must be at least 0.05s after start time.", "error");
+          return;
+        }
+        saveTrimBtn.disabled = true;
+        saveTrimBtn.textContent = "Trimming…";
+        try {
+          await handlers.saveTrim(item, s, e);
+        } finally {
+          saveTrimBtn.disabled = false;
+          saveTrimBtn.textContent = "Save Clip";
+        }
+      },
+    });
+    const downloadTrimBtn = el("button", {
+      type: "button",
+      class: "btn-subtle",
+      style: "padding:2px 8px;font-size:11px",
+      text: "Download",
+      title: "Download trimmed segment without saving to disk",
+      onclick: () => {
+        const { s, e } = getRange();
+        if (e - s < 0.05) {
+          handlers.toast("End time must be at least 0.05s after start time.", "error");
+          return;
+        }
+        handlers.downloadTrim(item, s, e);
+      },
+    });
+
+    container.appendChild(
+      el("div", { class: "trim-bar" }, [
+        el("div", { class: "trim-row" }, [
+          el("span", { class: "frame-ts", text: "Trim" }),
+          el("button", {
+            type: "button",
+            class: "btn-subtle",
+            style: "padding:2px 6px;font-size:11px",
+            text: "Set In",
+            title: "Use current playback position as start",
+            onclick: () => {
+              inInput.value = (trimMediaEl.currentTime || 0).toFixed(2);
+              updateDur();
+            },
+          }),
+          inInput,
+          el("button", {
+            type: "button",
+            class: "btn-subtle",
+            style: "padding:2px 6px;font-size:11px",
+            text: "Set Out",
+            title: "Use current playback position as end",
+            onclick: () => {
+              outInput.value = (trimMediaEl.currentTime || 0).toFixed(2);
+              updateDur();
+            },
+          }),
+          outInput,
+          durLabel,
+        ]),
+        el("div", { class: "trim-row" }, [
+          previewBtn,
+          saveTrimBtn,
+          downloadTrimBtn,
+        ]),
+      ]),
+    );
+  }
+
   // Title + rename slot
   const titleRow = el("div", { class: "insp-title-row", id: "insp-title-row" }, [
     el("div", { class: "insp-filename", text: item.filename, title: item.abs_path }),

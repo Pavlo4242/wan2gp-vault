@@ -50,6 +50,14 @@ export const api = {
     const t = Math.max(0, Number(timestampS) || 0).toFixed(3);
     return `api/items/${id}/frame?t=${encodeURIComponent(t)}${download ? "&download=1" : ""}`;
   },
+  trimClip(id, startS, endS) {
+    return request(`api/items/${id}/trim`, { method: "POST", body: { start_s: startS, end_s: endS } });
+  },
+  trimUrl(id, startS, endS) {
+    const s = Math.max(0, Number(startS) || 0).toFixed(3);
+    const e = Math.max(0, Number(endS) || 0).toFixed(3);
+    return `api/items/${id}/trim?start=${encodeURIComponent(s)}&end=${encodeURIComponent(e)}`;
+  },
   getRoots() {
     return request("api/roots");
   },
