@@ -1,0 +1,8 @@
+.vault_cache/
+__pycache__/
+*.py[cod]
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+.DS_Store
+Thumbs.db

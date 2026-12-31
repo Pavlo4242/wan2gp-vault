@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Media Vault</title>
+  <link rel="stylesheet" href="assets/css/app.css">
+</head>
+<body>
+  <div class="vault-app">
+    <header id="toolbar" class="toolbar">
+      <div class="toolbar-brand">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <span class="brand-title">Media Vault</span>
+        <span id="scan-pill" class="scan-pill hidden" title="Background indexer status"></span>
+      </div>
+
+      <div class="search-wrap">
+        <input id="search-input" type="search" placeholder="Search prompts, seeds, models, LoRAs, tags…  (/)" autocomplete="off" spellcheck="false">
+      </div>
+
+      <div id="kind-pills" class="pill-group" role="tablist" aria-label="Media type">
+        <button class="pill active" data-kind="">All</button>
+        <button class="pill" data-kind="video">Video</button>
+        <button class="pill" data-kind="image">Image</button>
+        <button class="pill" data-kind="audio">Audio</button>
+      </div>
+
+      <select id="model-filter" class="ctl" title="Filter by model">
+        <option value="">All models</option>
+      </select>
+
+      <select id="dir-filter" class="ctl" title="Filter by folder">
+        <option value="">All folders</option>
+      </select>
+
+      <select id="rating-filter" class="ctl" title="Minimum rating">
+        <option value="0">Any ★</option>
+        <option value="1">1+ ★</option>
+        <option value="3">3+ ★</option>
+        <option value="4">4+ ★</option>
+        <option value="5">5 ★</option>
+      </select>
+
+      <button id="pinned-toggle" class="btn-icon" title="Show pinned only">📌</button>
+
+      <select id="sort-select" class="ctl" title="Sort order">
+        <option value="newest">Newest</option>
+        <option value="oldest">Oldest</option>
+        <option value="rating">Rating</option>
+        <option value="model">Model</option>
+        <option value="name">Name</option>
+        <option value="duration">Duration</option>
+        <option value="size">Size</option>
+      </select>
+
+      <input id="thumb-size" class="size-slider" type="range" min="128" max="280" step="8" value="184" title="Thumbnail size">
+
+      <div class="toolbar-actions">
+        <button id="folders-btn" class="btn-subtle" title="Manage indexed folders">Folders</button>
+        <button id="rescan-btn" class="btn-subtle" title="Rescan folders incrementally">Rescan</button>
+      </div>
+    </header>
+
+    <div id="bulk-bar" class="bulk-bar hidden">
+      <span id="bulk-count">0 selected</span>
+      <button id="bulk-select-all-btn" class="btn-subtle">Select All</button>
+      <button id="bulk-compare-btn" class="btn-subtle hidden">Compare A/B</button>
+      <button id="bulk-delete-btn" class="btn-danger">Recycle Selected</button>
+      <button id="bulk-clear-btn" class="btn-ghost">Clear</button>
+    </div>
+
+    <main class="workspace">
+      <section class="grid-pane">
+        <div id="grid-meta" class="grid-meta">
+          <span id="result-count">Loading…</span>
+          <span class="kbd-hint">Keys: / Search · Arrows Navigate · C Copy Prompt · S Seed · Enter Send · F2 Rename · Del Recycle</span>
+        </div>
+        <div id="media-grid" class="media-grid"></div>
+        <div id="grid-footer" class="grid-footer">
+          <button id="load-more-btn" class="btn-subtle hidden">Load more</button>
+        </div>
+      </section>
+
+      <div id="resizer" class="resizer" role="separator" aria-orientation="vertical" title="Drag to resize sidebar (double-click to reset)"></div>
+
+      <aside id="inspector" class="inspector">
+        <div class="inspector-empty">
+          <div class="empty-title">Select a media file</div>
+          <p>Inspect prompts, seeds, LoRAs, and settings — then send all or selected fields straight to WanGP's generator.</p>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <div id="modal-root"></div>
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+
+  <script type="module" src="assets/js/app.js"></script>
+</body>
+</html>

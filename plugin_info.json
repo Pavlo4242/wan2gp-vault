@@ -1,0 +1,11 @@
+{
+  "name": "Media Vault",
+  "author": "Pavlo4242",
+  "version": "0.1.0",
+  "description": "Fast SQLite-indexed gallery for images, videos, and audio with instant prompt/seed inspection, field-selective reuse in WanGP, A/B diffing, renaming, custom folders, and Recycle Bin delete.",
+  "type": ["app"],
+  "url": "https://github.com/Pavlo4242/wan2gp-vault",
+  "app_url": "/vault",
+  "fullscreen": true,
+  "app_tab": "vault_tab"
+}
