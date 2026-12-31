@@ -162,7 +162,7 @@ export function renderInspector(container, item, handlers, selectedGroups) {
       "aria-label": "Recycle this file",
       onclick: (e) => {
         e.stopPropagation();
-        handlers.deleteItems([item.id]);
+        handlers.deleteItems([item.id], true);
       },
     }),
   );

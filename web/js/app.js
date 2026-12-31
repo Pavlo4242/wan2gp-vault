@@ -564,10 +564,12 @@ async function reuseItem(id, fields) {
   }
 }
 
-async function confirmDelete(ids) {
+async function confirmDelete(ids, skipConfirm = false) {
   if (!ids.length) return;
-  const label = ids.length === 1 ? "this file" : `${ids.length} files`;
-  if (!window.confirm(`Move ${label} (and any matching sidecar JSON) to the Windows Recycle Bin?`)) return;
+  if (!skipConfirm) {
+    const label = ids.length === 1 ? "this file" : `${ids.length} files`;
+    if (!window.confirm(`Move ${label} (and any matching sidecar JSON) to the Windows Recycle Bin?`)) return;
+  }
   try {
     const prevIdx = state.items.findIndex((x) => x.id === state.activeId);
     const res = await api.deleteItems(ids);
